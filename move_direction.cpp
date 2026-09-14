@@ -35,24 +35,6 @@ public: // Constructor
         battery = 100;
         direction = NORTH;
     }
-    // Get the position in front of the robot
-    void getFrontPosition(int& newX, int& newY) {
-
-        newX = x;
-        newY = y;
-
-        if (direction == NORTH)
-            newY--;
-
-        else if (direction == EAST)
-            newX++;
-
-        else if (direction == SOUTH)
-            newY++;
-
-        else if (direction == WEST)
-            newX--;
-    }
 
     bool isValidPosition(int newX, int newY) {
 
@@ -84,6 +66,24 @@ public: // Constructor
 
         return true;
     }
+    // Get the position in front of the robot
+    void getFrontPosition(int& newX, int& newY) {
+
+        newX = x;
+        newY = y;
+
+        if (direction == NORTH)
+            newY--;
+
+        else if (direction == EAST)
+            newX++;
+
+        else if (direction == SOUTH)
+            newY++;
+
+        else if (direction == WEST)
+            newX--;
+    }
 
     // Move forward
     void moveForward() {
@@ -92,7 +92,6 @@ public: // Constructor
             cout << "Battery is empty!" << endl;
             return;
         }
-
         if (!isPathClear()) {
             cout << "Robot cannot move." << endl;
             return;
@@ -105,7 +104,6 @@ public: // Constructor
 
         x = newX;
         y = newY;
-
         battery--;
 
         cout << "Robot moved forward." << endl;
@@ -113,17 +111,14 @@ public: // Constructor
 
     // Move back
     void moveBackward() {
-
         if (battery <= 0) {
             cout << "Battery is empty!" << endl;
             return;
         }
-
         Direction originalDirection = direction;
 
         // temporary
         direction = static_cast<Direction>((direction + 2) % 4);
-
         if (isPathClear()) {
 
             int newX;
@@ -133,7 +128,6 @@ public: // Constructor
 
             x = newX;
             y = newY;
-
             battery--;
 
             cout << "Robot moved backward." << endl;
@@ -141,7 +135,6 @@ public: // Constructor
         else {
             cout << "Robot cannot move backward." << endl;
         }
-
         // restore original direction
         direction = originalDirection;
     }
@@ -177,12 +170,10 @@ public: // Constructor
         cout << "Position:(" << x << "," << y << ")" << endl;
         cout << "Direction:" << getDirectionName() << endl;
         cout << "Battery:" << battery << "%" << endl;
-
     }
 
     void showMap(){
         cout << "\nMap" << endl;
-
         for (size_t row = 0; row < map.size(); row++){
             for(size_t col = 0; col < map[row].size(); col++){
                 if(static_cast<int>(row) == y && static_cast<int>(col) == x)
@@ -194,11 +185,9 @@ public: // Constructor
             cout << endl;
         }
     }
-
         void scanEnvironment() {
 
-           cout << "\n-- Environment Scan --" << endl;
-
+           cout << "\n Env Scan" << endl;
            Direction originalDirection = direction;
 
            int frontX;

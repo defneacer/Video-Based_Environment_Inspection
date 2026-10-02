@@ -3,8 +3,8 @@
 #include <vector>
 #include <queue>
 #include <algorithm>
+#include <cmath>
 using namespace std;
-
 
 enum Direction {
     NORTH,
@@ -18,22 +18,77 @@ struct Position {
     int y;
 };
 
+struct Object {
+    string type;
+    string color;
+    Position position;
+};
+
 class Robot {
 private:
     int x;
     int y;
     int battery;
+    int visionRange;
+    int visionAngle;
+    
     Direction direction;
     vector<vector<char>> map;
+    vector<Object> objects;
 
 public: // Constructor
-    Robot(vector<vector<char>> world){
+    Robot(vector<vector<char>> world, vector<Object> environmentObjects){
         map = world;
+        objects = environmentObjects;
 
         x = 2;
         y = 3;
         battery = 100;
         direction = NORTH;
+
+        visionRange = 4;
+        visionAngle = 90;   
+    }
+
+    bool isObjectVisible(Object object) {
+
+        int dx = object.position.x - x;
+        int dy = object.position.y - y;
+
+        int distance = abs(dx) + abs(dy);
+
+        if (distance > visionRange)
+            return false;
+
+        if (direction == NORTH) {
+
+            if (dy >= 0)
+                return false;
+            if (abs(dx) > abs(dy))
+                return false;
+        }
+
+        else if (direction == EAST) {
+            if (dx <= 0)
+                return false;
+            if (abs(dy) > abs(dx))
+                return false;
+        }
+
+        else if (direction == SOUTH) {
+            if (dy <= 0)
+                return false;
+            if (abs(dx) > abs(dy))
+                return false;
+        }
+
+        else if (direction == WEST) {
+            if (dx >= 0)
+                return false;
+            if (abs(dy) > abs(dx))
+                return false;
+        }
+        return true;
     }
 
     bool isValidPosition(int newX, int newY) {
@@ -52,18 +107,14 @@ public: // Constructor
 
     // Env control
     bool isPathClear() {
-
         int newX;
         int newY;
 
         getFrontPosition(newX, newY);
-
         if (!isValidPosition(newX, newY)) {
-
-            cout << "Obstacle or boundary detected!" << endl;
+            cout << "Obstacle detected." << endl;
             return false;
         }
-
         return true;
     }
     // Get the position in front of the robot
@@ -71,23 +122,18 @@ public: // Constructor
 
         newX = x;
         newY = y;
-
         if (direction == NORTH)
             newY--;
-
         else if (direction == EAST)
             newX++;
-
         else if (direction == SOUTH)
             newY++;
-
         else if (direction == WEST)
             newX--;
     }
 
     // Move forward
     void moveForward() {
-
         if (battery <= 0) {
             cout << "Battery is empty!" << endl;
             return;
@@ -96,7 +142,6 @@ public: // Constructor
             cout << "Robot cannot move." << endl;
             return;
         }
-
         int newX;
         int newY;
 
@@ -105,7 +150,6 @@ public: // Constructor
         x = newX;
         y = newY;
         battery--;
-
         cout << "Robot moved forward." << endl;
     }
 
@@ -123,13 +167,11 @@ public: // Constructor
 
             int newX;
             int newY;
-
             getFrontPosition(newX, newY);
 
             x = newX;
             y = newY;
             battery--;
-
             cout << "Robot moved backward." << endl;
         }
         else {
@@ -142,19 +184,16 @@ public: // Constructor
     // Turn Right
     void turnRight(){
         direction = static_cast<Direction>((direction + 1) % 4);
-        
         cout << "Robot turned right." << endl;
     }
 
     // Turn Left
     void turnLeft(){
         direction = static_cast<Direction>((direction + 3) % 4);
-
         cout << "Robot turned left." << endl;
     }
 
     string getDirectionName() {
-
         if (direction == NORTH)
             return "NORTH";
         else if (direction == EAST)
@@ -166,12 +205,12 @@ public: // Constructor
     }
 
     void showStatus(){
-        cout << "\n -- Robot Status --" << endl;
-        cout << "Position:(" << x << "," << y << ")" << endl;
-        cout << "Direction:" << getDirectionName() << endl;
-        cout << "Battery:" << battery << "%" << endl;
+        cout << "\nRobot Status" << endl;
+        cout << "Position: (" << x << "," << y << ")" << endl;
+        cout << "Direction: " << getDirectionName() << endl;
+        cout << "Battery: " << battery << "%" << endl;
+        cout << "Vision Range: "<< visionRange<< endl;
     }
-
     void showMap(){
         cout << "\nMap" << endl;
         for (size_t row = 0; row < map.size(); row++){
@@ -181,179 +220,93 @@ public: // Constructor
                 else
                     cout << map[row][col];
             }
-
             cout << endl;
         }
     }
-        void scanEnvironment() {
+    int calculateDistance(Object object) {
+        return abs(object.position.x - x) + abs(object.position.y - y);
+    }
+    string getObjectDirection(Object object) {
+        int dx = object.position.x - x;
+        int dy = object.position.y - y;
 
-           cout << "\n Env Scan" << endl;
+        if (dx == 0 && dy == 0)
+            return "SAME POSITION";
+        if (abs(dy) >= abs(dx) && dy < 0)
+            return "NORTH";
+        if (abs(dy) >= abs(dx) && dy > 0)
+            return "SOUTH";
+        if (abs(dx) > abs(dy) && dx > 0)
+            return "EAST";
+        if (abs(dx) > abs(dy) && dx < 0)
+            return "WEST";
+
+        return "UNKNOWN";
+    }
+
+    void scanObjects() {
+
+        cout << "\nVISION SENSOR" << endl;
+
+        bool objectDetected = false;
+        for (
+            size_t i = 0;
+            i < objects.size();
+            i++
+        ) {
+            Object object = objects[i];
+
+            if (!isObjectVisible(object))
+                continue;
+            objectDetected = true;
+            int distance =
+                calculateDistance(object);
+            string objectDirection =
+                getObjectDirection(object);
+
+            cout << "\nObject detected!"<< endl;
+
+            cout << "Type: " << object.type<< endl;
+            cout << "Color: "<< object.color<< endl;
+            cout << "Position: (" << object.position.x << "," << object.position.y << ")" << endl;
+            cout << "Distance: " << distance << endl;
+            cout << "Direction: "<< objectDirection << endl;
+        }
+        if (!objectDetected) {
+            cout<< "No objects detected." << endl;
+        }
+    }
+
+    void scanEnvironment() {
+           cout << "\nENV SCAN" << endl;
            Direction originalDirection = direction;
 
            int frontX;
            int frontY;
            getFrontPosition(frontX, frontY);
-           cout << "Front: "
-               << (isValidPosition(frontX, frontY) ? "CLEAR" : "OBSTACLE")
-               << endl;
+           cout << "Front: " << (isValidPosition(frontX, frontY) ? "CLEAR" : "OBSTACLE") << endl;
 
            direction = static_cast<Direction>((originalDirection + 1) % 4);
            int rightX;
            int rightY;
            getFrontPosition(rightX, rightY);
-           cout << "Right: "
-               << (isValidPosition(rightX, rightY) ? "CLEAR" : "OBSTACLE")
-               << endl;
+           cout << "Right: " << (isValidPosition(rightX, rightY) ? "CLEAR" : "OBSTACLE") << endl;
 
            direction = static_cast<Direction>((originalDirection + 3) % 4);
            int leftX;
            int leftY;
            getFrontPosition(leftX, leftY);
-           cout << "Left: "
-               << (isValidPosition(leftX, leftY) ? "CLEAR" : "OBSTACLE")
-               << endl;
+           cout << "Left: " << (isValidPosition(leftX, leftY) ? "CLEAR" : "OBSTACLE") << endl;
 
            direction = static_cast<Direction>((originalDirection + 2) % 4);
            int backX;
            int backY;
            getFrontPosition(backX, backY);
-           cout << "Back: "
-               << (isValidPosition(backX, backY) ? "CLEAR" : "OBSTACLE")
-               << endl;
+           cout << "Back: " << (isValidPosition(backX, backY) ? "CLEAR" : "OBSTACLE") << endl;
 
            direction = originalDirection;
+           scanObjects();
         }
-
-    vector<Position> findPath() {
-
-        if (map.empty() || map[0].empty()) {
-            cout << "Map is empty." << endl;
-            return {};
-        }
-
-        Position start = {x, y};
-        Position target = {-1, -1};
-
-        for (int row = 0; row < static_cast<int>(map.size()); row++) {
-            for (int col = 0; col < static_cast<int>(map[row].size()); col++) {
-                if (map[row][col] == 'B') {
-                    target = {col, row};
-                    break;
-                }
-            }
-            if (target.x != -1)
-                break;
-        }
-
-        if (target.x == -1) {
-            cout << "Target not found!" << endl;
-            return {};
-        }
-
-        queue<Position> positions;
-        positions.push(start);
-
-        vector<vector<bool>> visited(
-            map.size(), vector<bool>(map[0].size(), false));
-        vector<vector<Position>> parent(
-            map.size(), vector<Position>(map[0].size(), {-1, -1}));
-
-        visited[start.y][start.x] = true;
-
-        const int dx[] = {0, 1, 0, -1};
-        const int dy[] = {-1, 0, 1, 0};
-
-        while (!positions.empty()) {
-            Position current = positions.front();
-            positions.pop();
-
-            if (current.x == target.x && current.y == target.y)
-                break;
-
-            for (int i = 0; i < 4; i++) {
-                int nextX = current.x + dx[i];
-                int nextY = current.y + dy[i];
-
-                if (!isValidPosition(nextX, nextY) ||
-                    visited[nextY][nextX])
-                    continue;
-
-                visited[nextY][nextX] = true;
-                parent[nextY][nextX] = current;
-                positions.push({nextX, nextY});
-            }
-        }
-
-        if (!visited[target.y][target.x]) {
-            cout << "No path to target!" << endl;
-            return {};
-        }
-
-        vector<Position> path;
-        Position current = target;
-
-        while (!(current.x == start.x && current.y == start.y)) {
-            path.push_back(current);
-            current = parent[current.y][current.x];
-        }
-
-        path.push_back(start);
-        reverse(path.begin(), path.end());
-        return path;
-    }
-
-    void moveToPosition(Position next) {
-
-        int deltaX = next.x - x;
-        int deltaY = next.y - y;
-        Direction targetDirection;
-
-        if (deltaX == 1)
-            targetDirection = EAST;
-        else if (deltaX == -1)
-            targetDirection = WEST;
-        else if (deltaY == 1)
-            targetDirection = SOUTH;
-        else
-            targetDirection = NORTH;
-
-        while (direction != targetDirection) {
-            int currentDirection = static_cast<int>(direction);
-            int desiredDirection = static_cast<int>(targetDirection);
-            int rightTurns = (desiredDirection - currentDirection + 4) % 4;
-            int leftTurns = (currentDirection - desiredDirection + 4) % 4;
-
-            if (rightTurns <= leftTurns)
-                turnRight();
-            else
-                turnLeft();
-        }
-
-        moveForward();
-    }
-
-    void goToTarget() {
-
-        vector<Position> path = findPath();
-
-        if (path.empty())
-            return;
-
-        cout << "\nPath found!" << endl;
-        cout << "Number of steps: " << path.size() - 1 << endl;
-
-        for (size_t i = 1; i < path.size(); i++) {
-            if (battery <= 0) {
-                cout << "Robot stopped: Battery empty!" << endl;
-                return;
-            }
-
-            moveToPosition(path[i]);
-        }
-
-        cout << "\nRobot reached the target!" << endl;
-    }
-
 };
 
 int main(){
@@ -361,13 +314,19 @@ int main(){
         {'.', '.', '.', '.', '.', '.', '.'},
         {'.', '#', '#', '.', '.', '.', '.'},
         {'.', '.', '.', '.', '#', '.', '.'},
-        {'.', '.', 'R', '.', '.', '.', '.'},
+        {'.', '.', '.', '.', '.', '.', '.'},
         {'.', '.', '#', '.', '.', '.', '.'},
         {'.', '.', '.', '.', '.', '#', 'B'},
         {'.', '.', '.', '.', '.', '.', '.'}
     };
 
-    Robot robot(world);
+    vector<Object> objects = {
+        {"BOX", "RED", {4, 2}},
+        {"BOTTLE", "BLUE", {5, 3}},
+        {"CHAIR", "GREEN", {1, 5}}
+    };
+
+    Robot robot(world, objects);
 
     char command;
 
@@ -380,7 +339,7 @@ int main(){
         cout << "P: Show Status" << endl;
         cout << "M: Show Map" << endl;
         cout << "E: Scan Environment" << endl;
-        cout << "F: Find Target" << endl;
+        cout << "O: Detect Objects" << endl;
         cout << "Q: Quit" << endl;
 
         cout << "\nCommand: ";
@@ -407,15 +366,15 @@ int main(){
         else if (command == 'E' || command == 'e'){
             robot.scanEnvironment();
         }
-        else if (command == 'F' || command == 'f'){
-            robot.goToTarget();
+        else if (command == 'O' || command == 'o'){
+            robot.scanObjects();
         }
         else if (command == 'Q' || command == 'q'){
             cout << "Exit" << endl;
             break;
         }
         else{
-            cout << "Invalid command!" << endl;
+            cout << "Invalid command." << endl;
         }
     
     }

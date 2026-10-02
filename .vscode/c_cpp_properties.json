@@ -1,0 +1,14 @@
+{
+    "configurations": [
+        {
+            "name": "UCRT64",
+            "compilerPath": "C:/msys64/ucrt64/bin/g++.exe",
+            "cppStandard": "c++17",
+            "includePath": [
+                "${workspaceFolder}/cpp/include",
+                "${workspaceFolder}/cpp"
+            ]
+        }
+    ],
+    "version": 4
+}

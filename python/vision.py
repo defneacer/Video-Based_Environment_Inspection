@@ -1,7 +1,7 @@
 import cv2
 import numpy as np
 import matplotlib.pyplot as plt
-
+import json 
 
 image = np.zeros((500, 700, 3), dtype=np.uint8)
 
@@ -13,7 +13,6 @@ cv2.circle(image, (300, 100), 30, (255, 0, 0), -1)            # BLUE (test)
 cv2.rectangle(image, (500, 300), (600, 400), (0, 255, 0), -1)   # GREEN
 
 hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
-
 
 colors = {
 
@@ -36,7 +35,6 @@ def detect_color(hsv_image, color_name, ranges):
     mask = np.zeros(hsv_image.shape[:2], dtype=np.uint8)
 
     for lower, upper in ranges:
-
         current_mask = cv2.inRange(
             hsv_image,
             lower,
@@ -56,7 +54,6 @@ def detect_color(hsv_image, color_name, ranges):
     for contour in contours:
 
         area = cv2.contourArea(contour)
-
         if area < 100:
             continue
 
@@ -83,22 +80,19 @@ def get_horizontal_position(center_x, image_width):
 
     if center_x < left_limit:
         return "LEFT"
-
     elif center_x > right_limit:
         return "RIGHT"
-
     else:
         return "CENTER"
 
 def estimate_distance(area):
     if area > 8000:
         return "NEAR"
-
     elif area > 3000:
         return "MEDIUM"
-
     else:
         return "FAR"
+
 
 all_detected_objects = []
 
@@ -124,22 +118,26 @@ for color_name, ranges in colors.items():
 
         all_detected_objects.append(detected_object)
 
-# Print results
+robot_data = []
 
-print("DETECTED OBJECTS")
+for obj in all_detected_objects:
 
-print("Total objects:", len(all_detected_objects))
+    robot_object = {
+        "color" : obj["color"],
+        "center_x" : obj["center"][0],
+        "center_y" : obj["center"][1],  
+        "area" : obj["area"],
+        "width" : obj["width"],
+        "height" : obj["height"],
+        "horizontal_position" : obj["horizontal_position"],
+        "distance" : obj["distance"]
+    }
+    robot_data.append(robot_object)
 
-for i, detected_object in enumerate(all_detected_objects):
+with open("detections.json", "w", encoding="utf-8") as file:
+    json.dump(robot_data, file, indent=4)
 
-    print()
-    print("Object:", i + 1)
-    print("Color:", detected_object["color"])
-    print("Center:", detected_object["center"])
-    print("Area:", detected_object["area"])
-    print("Size:", (detected_object["width"], detected_object["height"]))
-    print("Position:", detected_object["horizontal_position"])
-    print("Distance:", detected_object["distance"])
+print("data saved to json file")
 
 result = image.copy()
 

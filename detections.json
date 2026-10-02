@@ -1,0 +1,32 @@
+[
+    {
+        "color": "RED",
+        "center_x": 150,
+        "center_y": 150,
+        "area": 10000.0,
+        "width": 101,
+        "height": 101,
+        "horizontal_position": "LEFT",
+        "distance": "NEAR"
+    },
+    {
+        "color": "BLUE",
+        "center_x": 300,
+        "center_y": 100,
+        "area": 2736.0,
+        "width": 61,
+        "height": 61,
+        "horizontal_position": "CENTER",
+        "distance": "FAR"
+    },
+    {
+        "color": "GREEN",
+        "center_x": 550,
+        "center_y": 350,
+        "area": 10000.0,
+        "width": 101,
+        "height": 101,
+        "horizontal_position": "RIGHT",
+        "distance": "NEAR"
+    }
+]

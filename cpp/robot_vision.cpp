@@ -4,7 +4,12 @@
 #include <queue>
 #include <algorithm>
 #include <cmath>
+#include <fstream>
+#include <nlohmann/json.hpp>
+
 using namespace std;
+using json = nlohmann::json;
+
 
 enum Direction {
     NORTH,
@@ -276,6 +281,55 @@ public: // Constructor
             cout<< "No objects detected." << endl;
         }
     }
+    
+    void scanCameraData() {
+
+        ifstream file("./detections.json");
+
+        if (!file.is_open()) {
+            cout << "detections.json is not opened." << endl;
+            return;
+        }
+
+        json detections;
+        file >> detections;
+
+        file.close();
+
+        cout << "\nCamera Vision" << endl;
+
+        if (detections.empty()) {
+            cout << "No objects detected." << endl;
+            return;
+        }
+
+        for (const auto& object : detections) {
+
+            string color = object["color"];
+            string position = object["horizontal_position"];
+            string distance = object["distance"];
+
+            cout << "\nObject detected!" << endl;
+            cout << "Color: " << color << endl;
+            cout << "Position: " << position << endl;
+            cout << "Distance: " << distance << endl;
+
+            if (position == "LEFT") {
+                cout << "Decision: Turn left." << endl;
+            }
+            else if (position == "RIGHT") {
+                cout << "Decision: Turn right." << endl;
+            }
+            else {
+                cout << "Decision: Object is in front." << endl;
+            }
+
+            if (distance == "NEAR") {
+                cout << "Warning: Object is near!" << endl;
+            }
+        }
+    }
+
 
     void scanEnvironment() {
            cout << "\nENV SCAN" << endl;
@@ -340,6 +394,7 @@ int main(){
         cout << "M: Show Map" << endl;
         cout << "E: Scan Environment" << endl;
         cout << "O: Detect Objects" << endl;
+        cout << "V: Camera Vision" << endl;
         cout << "Q: Quit" << endl;
 
         cout << "\nCommand: ";
@@ -368,6 +423,9 @@ int main(){
         }
         else if (command == 'O' || command == 'o'){
             robot.scanObjects();
+        }
+        else if (command == 'V' || command == 'v'){
+        robot.scanCameraData();
         }
         else if (command == 'Q' || command == 'q'){
             cout << "Exit" << endl;

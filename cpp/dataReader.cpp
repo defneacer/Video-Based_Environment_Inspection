@@ -10,7 +10,7 @@ int main() {
     ifstream file("./detections.json");
 
     if (!file.is_open()) {
-        cout << "detections.json dosyasi acilamadi!" << endl;
+        cout << "detections.json is not opened." << endl;
         return 1;
     }
 
@@ -19,28 +19,15 @@ int main() {
 
     file.close();
 
-    cout << "ALGILANAN NESNELER" << endl;
-    cout << "-------------------" << endl;
+    cout << "Detected Objects" << endl;
 
     for (const auto& object : detections) {
 
-        cout << "Color: "
-             << object["color"] << endl;
-
-        cout << "Position: "
-             << object["horizontal_position"] << endl;
-
-        cout << "Distance: "
-             << object["distance"] << endl;
-
-        cout << "Center X: "
-             << object["center_x"] << endl;
-
-        cout << "Center Y: "
-             << object["center_y"] << endl;
-
-        cout << "-------------------" << endl;
+        cout << "Color: "<< object["color"] << endl;
+        cout << "Position: "<< object["horizontal_position"] << endl;
+        cout << "Distance: "<< object["distance"] << endl;
+        cout << "Center X: " << object["center_x"] << endl;
+        cout << "Center Y: " << object["center_y"] << endl;
     }
-
     return 0;
 }

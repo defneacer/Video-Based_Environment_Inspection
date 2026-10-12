@@ -1,31 +1,45 @@
 [
     {
+        "type": "PERSON",
+        "color": "RED",
+        "center_x": 286,
+        "center_y": 250,
+        "area": 9600,
+        "width": 60,
+        "height": 160,
+        "horizontal_position": "CENTER",
+        "distance": "NEAR"
+    },
+    {
+        "type": "BOX",
         "color": "RED",
         "center_x": 150,
         "center_y": 150,
-        "area": 10000.0,
-        "width": 101,
-        "height": 101,
+        "area": 10000,
+        "width": 100,
+        "height": 100,
         "horizontal_position": "LEFT",
         "distance": "NEAR"
     },
     {
+        "type": "BOTTLE",
         "color": "BLUE",
         "center_x": 300,
         "center_y": 100,
-        "area": 2736.0,
-        "width": 61,
-        "height": 61,
+        "area": 2827,
+        "width": 60,
+        "height": 60,
         "horizontal_position": "CENTER",
         "distance": "FAR"
     },
     {
+        "type": "CHAIR",
         "color": "GREEN",
         "center_x": 550,
         "center_y": 350,
-        "area": 10000.0,
-        "width": 101,
-        "height": 101,
+        "area": 10000,
+        "width": 100,
+        "height": 100,
         "horizontal_position": "RIGHT",
         "distance": "NEAR"
     }

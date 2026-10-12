@@ -1,11 +1,12 @@
 #include <iostream>
 #include <string>
 #include <vector>
-#include <queue>
-#include <algorithm>
-#include <cmath>
 #include <fstream>
 #include <nlohmann/json.hpp>
+#include <cstdlib>
+#include <cstdio>
+#include <chrono>
+#include <thread>
 
 using namespace std;
 using json = nlohmann::json;
@@ -18,33 +19,21 @@ enum Direction {
     WEST
 };
 
-struct Position {
-    int x;
-    int y;
-};
-
-struct Object {
-    string type;
-    string color;
-    Position position;
-};
-
 class Robot {
 private:
     int x;
     int y;
     int battery;
     int visionRange;
-    int visionAngle;
+    int previousPersonX;
+    bool personVisibleLastScan;
     
     Direction direction;
     vector<vector<char>> map;
-    vector<Object> objects;
 
 public: // Constructor
-    Robot(vector<vector<char>> world, vector<Object> environmentObjects){
+    explicit Robot(vector<vector<char>> world){
         map = world;
-        objects = environmentObjects;
 
         x = 2;
         y = 3;
@@ -52,48 +41,8 @@ public: // Constructor
         direction = NORTH;
 
         visionRange = 4;
-        visionAngle = 90;   
-    }
-
-    bool isObjectVisible(Object object) {
-
-        int dx = object.position.x - x;
-        int dy = object.position.y - y;
-
-        int distance = abs(dx) + abs(dy);
-
-        if (distance > visionRange)
-            return false;
-
-        if (direction == NORTH) {
-
-            if (dy >= 0)
-                return false;
-            if (abs(dx) > abs(dy))
-                return false;
-        }
-
-        else if (direction == EAST) {
-            if (dx <= 0)
-                return false;
-            if (abs(dy) > abs(dx))
-                return false;
-        }
-
-        else if (direction == SOUTH) {
-            if (dy <= 0)
-                return false;
-            if (abs(dx) > abs(dy))
-                return false;
-        }
-
-        else if (direction == WEST) {
-            if (dx >= 0)
-                return false;
-            if (abs(dy) > abs(dx))
-                return false;
-        }
-        return true;
+        previousPersonX = -1;
+        personVisibleLastScan = false;
     }
 
     bool isValidPosition(int newX, int newY) {
@@ -198,7 +147,7 @@ public: // Constructor
         cout << "Robot turned left." << endl;
     }
 
-    string getDirectionName() {
+    string getDirectionName() const {
         if (direction == NORTH)
             return "NORTH";
         else if (direction == EAST)
@@ -216,6 +165,48 @@ public: // Constructor
         cout << "Battery: " << battery << "%" << endl;
         cout << "Vision Range: "<< visionRange<< endl;
     }
+
+    bool hasBattery() const {
+        return battery > 0;
+    }
+
+    void writeRobotState() const {
+        json state = {
+            {"x", x},
+            {"y", y},
+            {"direction", getDirectionName()},
+            {"battery", battery}
+        };
+
+        ofstream file("robot_state.tmp");
+        if (!file.is_open()) {
+            cout << "Could not write robot_state.tmp!" << endl;
+            return;
+        }
+
+        file << state.dump(4);
+        file.close();
+        std::remove("robot_state.json");
+        if (std::rename("robot_state.tmp", "robot_state.json") != 0)
+            cout << "Could not update robot_state.json!" << endl;
+    }
+
+    void followPerson(const string& position) {
+        if (position == "LEFT") {
+            cout << "Action: Turn left toward the person." << endl;
+            turnLeft();
+            moveForward();
+        }
+        else if (position == "RIGHT") {
+            cout << "Action: Turn right toward the person." << endl;
+            turnRight();
+            moveForward();
+        }
+        else {
+            cout << "Action: Move forward toward the person." << endl;
+            moveForward();
+        }
+    }
     void showMap(){
         cout << "\nMap" << endl;
         for (size_t row = 0; row < map.size(); row++){
@@ -228,139 +219,193 @@ public: // Constructor
             cout << endl;
         }
     }
-    int calculateDistance(Object object) {
-        return abs(object.position.x - x) + abs(object.position.y - y);
-    }
-    string getObjectDirection(Object object) {
-        int dx = object.position.x - x;
-        int dy = object.position.y - y;
+void scanCameraData() {
+    ifstream file("detections.json");
 
-        if (dx == 0 && dy == 0)
-            return "SAME POSITION";
-        if (abs(dy) >= abs(dx) && dy < 0)
-            return "NORTH";
-        if (abs(dy) >= abs(dx) && dy > 0)
-            return "SOUTH";
-        if (abs(dx) > abs(dy) && dx > 0)
-            return "EAST";
-        if (abs(dx) > abs(dy) && dx < 0)
-            return "WEST";
-
-        return "UNKNOWN";
+    if (!file.is_open()) {
+        cout << "Could not open detections.json!" << endl;
+        return;
     }
 
-    void scanObjects() {
+    json detections;
 
-        cout << "\nVISION SENSOR" << endl;
-
-        bool objectDetected = false;
-        for (
-            size_t i = 0;
-            i < objects.size();
-            i++
-        ) {
-            Object object = objects[i];
-
-            if (!isObjectVisible(object))
-                continue;
-            objectDetected = true;
-            int distance =
-                calculateDistance(object);
-            string objectDirection =
-                getObjectDirection(object);
-
-            cout << "\nObject detected!"<< endl;
-
-            cout << "Type: " << object.type<< endl;
-            cout << "Color: "<< object.color<< endl;
-            cout << "Position: (" << object.position.x << "," << object.position.y << ")" << endl;
-            cout << "Distance: " << distance << endl;
-            cout << "Direction: "<< objectDirection << endl;
-        }
-        if (!objectDetected) {
-            cout<< "No objects detected." << endl;
-        }
-    }
-    
-    void scanCameraData() {
-
-        ifstream file("./detections.json");
-
-        if (!file.is_open()) {
-            cout << "detections.json is not opened." << endl;
-            return;
-        }
-
-        json detections;
+    try {
         file >> detections;
+    }
+    catch (const exception& e) {
+        cout << "JSON read error: " << e.what() << endl;
+        return;
+    }
 
-        file.close();
+    file.close();
 
-        cout << "\nCamera Vision" << endl;
+    if (!detections.is_array() || detections.empty()) {
+        cout << "No objects detected. Robot is waiting." << endl;
+        return;
+    }
 
-        if (detections.empty()) {
-            cout << "No objects detected." << endl;
-            return;
-        }
+    struct CameraState {
+        bool nearLeft = false;
+        bool nearCenter = false;
+        bool nearRight = false;
+        bool targetLeft = false;
+        bool targetCenter = false;
+        bool targetRight = false;
+        bool personDetected = false;
+        bool personMovingLeft = false;
+        bool personMovingRight = false;
+        bool personStationary = false;
+        string personPosition;
+        string personDistance;
+    } state;
 
-        for (const auto& object : detections) {
+    cout << "\nCAMERA ANALYSIS" << endl;
 
-            string color = object["color"];
-            string position = object["horizontal_position"];
-            string distance = object["distance"];
+    for (const auto& object : detections) {
+        try {
+            string color =
+                object.at("color").get<string>();
+            string type =
+                object.value("type", "OBJECT");
+            string position =
+                object.at("horizontal_position").get<string>();
+            string distance =
+                object.at("distance").get<string>();
+            int centerX = object.value("center_x", -1);
 
-            cout << "\nObject detected!" << endl;
-            cout << "Color: " << color << endl;
-            cout << "Position: " << position << endl;
-            cout << "Distance: " << distance << endl;
+            cout << type << " (" << color << ") | "
+                 << position << " | "
+                 << distance << endl;
 
-            if (position == "LEFT") {
-                cout << "Decision: Turn left." << endl;
+            if (type == "PERSON" && centerX >= 0) {
+                state.personDetected = true;
+                state.personPosition = position;
+                state.personDistance = distance;
+
+                if (personVisibleLastScan && previousPersonX >= 0) {
+                    if (centerX > previousPersonX)
+                        state.personMovingRight = true;
+                    else if (centerX < previousPersonX)
+                        state.personMovingLeft = true;
+                    else
+                        state.personStationary = true;
+                }
+                previousPersonX = centerX;
+                personVisibleLastScan = true;
+                continue;
             }
-            else if (position == "RIGHT") {
-                cout << "Decision: Turn right." << endl;
+
+            // Treat nearby objects as obstacles.
+            if (distance == "NEAR") {
+                if (position == "LEFT")
+                    state.nearLeft = true;
+                else if (position == "CENTER")
+                    state.nearCenter = true;
+                else if (position == "RIGHT")
+                    state.nearRight = true;
             }
             else {
-                cout << "Decision: Object is in front." << endl;
+                // Treat distant objects as target candidates.
+                if (position == "LEFT")
+                    state.targetLeft = true;
+                else if (position == "CENTER")
+                    state.targetCenter = true;
+                else if (position == "RIGHT")
+                    state.targetRight = true;
             }
-
-            if (distance == "NEAR") {
-                cout << "Warning: Object is near!" << endl;
-            }
+        }
+        catch (const exception& e) {
+            cout << "Invalid object data skipped." << endl;
         }
     }
 
+    if (!state.personDetected) {
+        previousPersonX = -1;
+        personVisibleLastScan = false;
+    }
 
-    void scanEnvironment() {
-           cout << "\nENV SCAN" << endl;
-           Direction originalDirection = direction;
+    if (state.personDetected && !state.personMovingLeft &&
+        !state.personMovingRight && !state.personStationary) {
+        cout << "Movement: Person detected; waiting for movement data." << endl;
+    }
+    else if (state.personMovingRight) {
+        cout << "Movement: Person moving right." << endl;
+    }
+    else if (state.personMovingLeft) {
+        cout << "Movement: Person moving left." << endl;
+    }
+    else if (state.personStationary) {
+        cout << "Movement: Person stationary." << endl;
+    }
 
-           int frontX;
-           int frontY;
-           getFrontPosition(frontX, frontY);
-           cout << "Front: " << (isValidPosition(frontX, frontY) ? "CLEAR" : "OBSTACLE") << endl;
+    cout << "\nROBOT DECISION" << endl;
 
-           direction = static_cast<Direction>((originalDirection + 1) % 4);
-           int rightX;
-           int rightY;
-           getFrontPosition(rightX, rightY);
-           cout << "Right: " << (isValidPosition(rightX, rightY) ? "CLEAR" : "OBSTACLE") << endl;
+    bool personActionTaken = false;
 
-           direction = static_cast<Direction>((originalDirection + 3) % 4);
-           int leftX;
-           int leftY;
-           getFrontPosition(leftX, leftY);
-           cout << "Left: " << (isValidPosition(leftX, leftY) ? "CLEAR" : "OBSTACLE") << endl;
+    // Follow a visible person before handling unrelated objects.
+    if (state.personDetected &&
+        (state.personPosition != "CENTER" ||
+         state.personDistance != "NEAR")) {
+        string followPosition = state.personPosition;
 
-           direction = static_cast<Direction>((originalDirection + 2) % 4);
-           int backX;
-           int backY;
-           getFrontPosition(backX, backY);
-           cout << "Back: " << (isValidPosition(backX, backY) ? "CLEAR" : "OBSTACLE") << endl;
+        if (state.personMovingLeft)
+            followPosition = "LEFT";
+        else if (state.personMovingRight)
+            followPosition = "RIGHT";
 
-           direction = originalDirection;
-           scanObjects();
+        followPerson(followPosition);
+        personActionTaken = true;
+    }
+
+    // Avoid nearby objects when no person-following action was taken.
+    if (!personActionTaken && state.nearCenter) {
+        cout << "Decision: Center path is blocked." << endl;
+
+        if (!state.nearLeft) {
+            cout << "Action: Turn left to avoid obstacle." << endl;
+            turnLeft();
         }
+        else if (!state.nearRight) {
+            cout << "Action: Turn right to avoid obstacle." << endl;
+            turnRight();
+        }
+        else {
+            cout << "Action: Stop. Path is blocked." << endl;
+        }
+    }
+    // Priority 2: Avoid obstacles on either side.
+    else if (!personActionTaken && state.nearLeft && state.nearRight) {
+        cout << "Action: Stop. Both sides have nearby obstacles." << endl;
+    }
+    else if (!personActionTaken && state.nearLeft) {
+        cout << "Action: Turn right to avoid left obstacle." << endl;
+        turnRight();
+    }
+    else if (!personActionTaken && state.nearRight) {
+        cout << "Action: Turn left to avoid right obstacle." << endl;
+        turnLeft();
+    }
+
+    // Move toward a distant target when no person or nearby object requires action.
+    else if (!personActionTaken && state.targetCenter) {
+        cout << "Action: Move forward toward center target." << endl;
+        moveForward();
+    }
+    else if (!personActionTaken && state.targetLeft) {
+        cout << "Action: Turn left toward target." << endl;
+        turnLeft();
+    }
+    else if (!personActionTaken && state.targetRight) {
+        cout << "Action: Turn right toward target." << endl;
+        turnRight();
+    }
+    else if (!personActionTaken) {
+        cout << "Action: No suitable target. Waiting." << endl;
+    }
+
+    showStatus();
+    writeRobotState();
+}
 };
 
 int main(){
@@ -374,67 +419,24 @@ int main(){
         {'.', '.', '.', '.', '.', '.', '.'}
     };
 
-    vector<Object> objects = {
-        {"BOX", "RED", {4, 2}},
-        {"BOTTLE", "BLUE", {5, 3}},
-        {"CHAIR", "GREEN", {1, 5}}
-    };
+    Robot robot(world);
 
-    Robot robot(world, objects);
-
-    char command;
-
-    cout << "TEST ENV" << endl;
-    while (true){
-        cout << "\nW: Forward" << endl;
-        cout << "S: Backward" << endl;
-        cout << "A: Turn Left" << endl;
-        cout << "D: Turn Right" << endl;
-        cout << "P: Show Status" << endl;
-        cout << "M: Show Map" << endl;
-        cout << "E: Scan Environment" << endl;
-        cout << "O: Detect Objects" << endl;
-        cout << "V: Camera Vision" << endl;
-        cout << "Q: Quit" << endl;
-
-        cout << "\nCommand: ";
-        cin >> command;
-
-        if (command == 'W' || command == 'w'){
-            robot.moveForward();
-        }
-        else if (command == 'S' || command == 's'){
-            robot.moveBackward();
-        }
-        else if (command == 'A' || command == 'a'){
-            robot.turnLeft();
-        }
-        else if (command == 'D' || command == 'd'){
-            robot.turnRight();
-        }
-        else if (command == 'P' || command == 'p'){
-            robot.showStatus();
-        }
-        else if (command == 'M' || command == 'm'){
-            robot.showMap();
-        }
-        else if (command == 'E' || command == 'e'){
-            robot.scanEnvironment();
-        }
-        else if (command == 'O' || command == 'o'){
-            robot.scanObjects();
-        }
-        else if (command == 'V' || command == 'v'){
-        robot.scanCameraData();
-        }
-        else if (command == 'Q' || command == 'q'){
-            cout << "Exit" << endl;
+    cout << "Live camera scan started. Stop with Ctrl+C." << endl;
+    while (true) {
+        if (!robot.hasBattery()) {
+            cout << "Battery is empty. Robot stopped." << endl;
             break;
         }
-        else{
-            cout << "Invalid command." << endl;
+
+        robot.scanCameraData();
+
+        if (!robot.hasBattery()) {
+            cout << "Battery is empty. Robot stopped." << endl;
+            break;
         }
-    
+
+        this_thread::sleep_for(chrono::milliseconds(200));
     }
-return 0;
+
+    return 0;
 }

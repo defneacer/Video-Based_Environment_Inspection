@@ -9,7 +9,7 @@ int main() {
     ifstream file("detections.json");
 
     if (!file.is_open()) {
-        cout << "Detection dosyasi acilamadi!" << endl;
+        cout << "Could not open the detection file!" << endl;
         return 1;
     }
 
@@ -18,7 +18,7 @@ int main() {
     file.close();
 
     if (detections.empty()) {
-        cout << "Robotun gorebildigi nesne yok." << endl;
+        cout << "There are no objects visible to the robot." << endl;
         return 0;
     }
 
@@ -27,23 +27,23 @@ int main() {
         string position = object.at("horizontal_position").get<string>();
         string distance = object.at("distance").get<string>();
 
-        cout << "\nAlgilanan nesne: " << color << endl;
-        cout << "Konum: " << position << endl;
-        cout << "Mesafe: " << distance << endl;
+        cout << "\nDetected object: " << color << endl;
+        cout << "Position: " << position << endl;
+        cout << "Distance: " << distance << endl;
 
-        // Basit karar mekanizmasi
+        // Simple decision mechanism
         if (position == "LEFT") {
-            cout << "Robot karari: Sola don." << endl;
+            cout << "Robot decision: Turn left." << endl;
         }
         else if (position == "RIGHT") {
-            cout << "Robot karari: Saga don." << endl;
+            cout << "Robot decision: Turn right." << endl;
         }
         else {
-            cout << "Robot karari: Nesne karsinda." << endl;
+            cout << "Robot decision: The object is ahead." << endl;
         }
 
         if (distance == "NEAR") {
-            cout << "Uyari: Nesne yakin, dikkatli hareket et!" << endl;
+            cout << "Warning: The object is near; move carefully!" << endl;
         }
     }
 

@@ -2,15 +2,16 @@
 #include <string>
 #include <vector>
 #include <fstream>
-#include <nlohmann/json.hpp>
 #include <cstdlib>
 #include <cstdio>
 #include <chrono>
 #include <thread>
+#include <filesystem>
+#include <stdexcept>
 
-using namespace std;
+#include <nlohmann/json.hpp>
 using json = nlohmann::json;
-
+using namespace std;
 
 enum Direction {
     NORTH,
@@ -24,12 +25,26 @@ private:
     int x;
     int y;
     int battery;
-    int visionRange;
+    int movesSinceBatteryDrain;
     int previousPersonX;
     bool personVisibleLastScan;
     
     Direction direction;
     vector<vector<char>> map;
+
+    void drainBattery() {
+        if (++movesSinceBatteryDrain == 10) {
+            --battery;
+            movesSinceBatteryDrain = 0;
+        }
+    }
+
+    static filesystem::path findDataFile(const string& fileName) {
+        for (const auto& path : {filesystem::current_path() / fileName,
+                                 filesystem::current_path() / "cpp" / fileName})
+            if (filesystem::is_regular_file(path)) return path;
+        return {};
+    }
 
 public: // Constructor
     explicit Robot(vector<vector<char>> world){
@@ -38,9 +53,9 @@ public: // Constructor
         x = 2;
         y = 3;
         battery = 100;
+        movesSinceBatteryDrain = 0;
         direction = NORTH;
 
-        visionRange = 4;
         previousPersonX = -1;
         personVisibleLastScan = false;
     }
@@ -103,7 +118,7 @@ public: // Constructor
 
         x = newX;
         y = newY;
-        battery--;
+        drainBattery();
         cout << "Robot moved forward." << endl;
     }
 
@@ -125,7 +140,7 @@ public: // Constructor
 
             x = newX;
             y = newY;
-            battery--;
+            drainBattery();
             cout << "Robot moved backward." << endl;
         }
         else {
@@ -163,33 +178,53 @@ public: // Constructor
         cout << "Position: (" << x << "," << y << ")" << endl;
         cout << "Direction: " << getDirectionName() << endl;
         cout << "Battery: " << battery << "%" << endl;
-        cout << "Vision Range: "<< visionRange<< endl;
     }
 
     bool hasBattery() const {
         return battery > 0;
     }
 
-    void writeRobotState() const {
-        json state = {
-            {"x", x},
-            {"y", y},
-            {"direction", getDirectionName()},
-            {"battery", battery}
-        };
 
-        ofstream file("robot_state.tmp");
-        if (!file.is_open()) {
-            cout << "Could not write robot_state.tmp!" << endl;
-            return;
-        }
+void writeRobotState() const {
+    json state = {
+        {"x", x},
+        {"y", y},
+        {"direction", getDirectionName()},
+        {"battery", battery}
+    };
 
-        file << state.dump(4);
-        file.close();
-        std::remove("robot_state.json");
-        if (std::rename("robot_state.tmp", "robot_state.json") != 0)
-            cout << "Could not update robot_state.json!" << endl;
+    const filesystem::path statePath = findDataFile("robot_state.json");
+    const filesystem::path stateDirectory =
+        statePath.empty() ? filesystem::current_path() : statePath.parent_path();
+    const filesystem::path tempPath = stateDirectory / "robot_state.tmp";
+
+    const string tempPathString = tempPath.string();
+    const string statePathString =
+        statePath.empty() ? (stateDirectory / "robot_state.json").string()
+                          : statePath.string();
+
+    ofstream file(tempPathString);
+    if (!file.is_open()) {
+        cerr << "Could not write " << tempPathString << endl;
+        return;
     }
+
+    file << state.dump(4);
+    file.close();
+
+    if (!file) {
+        cerr << "Failed to write robot state." << endl;
+        return;
+    }
+
+    // Replace the old state file after writing the new one.
+    std::remove(statePathString.c_str());
+
+    if (std::rename(tempPathString.c_str(), statePathString.c_str()) != 0) {
+        cerr << "Could not update " << statePathString << endl;
+    }
+}
+
 
     void followPerson(const string& position) {
         if (position == "LEFT") {
@@ -220,26 +255,28 @@ public: // Constructor
         }
     }
 void scanCameraData() {
-    ifstream file("detections.json");
-
-    if (!file.is_open()) {
-        cout << "Could not open detections.json!" << endl;
-        return;
-    }
-
     json detections;
+    {
+        ifstream file(findDataFile("detections.json"));
+        if (!file) {
+            cout << "Could not open detections.json!" << endl;
+            return;
+        }
 
-    try {
-        file >> detections;
+        try {
+            detections = json::parse(file);
+        }
+        catch (const exception& e) {
+            cout << "JSON read error: " << e.what() << endl;
+            return;
+        }
     }
-    catch (const exception& e) {
-        cout << "JSON read error: " << e.what() << endl;
-        return;
-    }
-
-    file.close();
 
     if (!detections.is_array() || detections.empty()) {
+        // A missing person breaks the tracking sequence; do not compare a
+        // later detection with a stale camera position.
+        previousPersonX = -1;
+        personVisibleLastScan = false;
         cout << "No objects detected. Robot is waiting." << endl;
         return;
     }
@@ -348,11 +385,8 @@ void scanCameraData() {
          state.personDistance != "NEAR")) {
         string followPosition = state.personPosition;
 
-        if (state.personMovingLeft)
-            followPosition = "LEFT";
-        else if (state.personMovingRight)
-            followPosition = "RIGHT";
-
+        // Camera motion describes where the person is moving, not where
+        // they appear now. Turn toward their current image position.
         followPerson(followPosition);
         personActionTaken = true;
     }
@@ -408,18 +442,30 @@ void scanCameraData() {
 }
 };
 
-int main(){
-    vector<vector<char>> world = {
-        {'.', '.', '.', '.', '.', '.', '.'},
-        {'.', '#', '#', '.', '.', '.', '.'},
-        {'.', '.', '.', '.', '#', '.', '.'},
-        {'.', '.', '.', '.', '.', '.', '.'},
-        {'.', '.', '#', '.', '.', '.', '.'},
-        {'.', '.', '.', '.', '.', '#', 'B'},
-        {'.', '.', '.', '.', '.', '.', '.'}
-    };
+vector<vector<char>> loadWorldMap() {
+    auto path = filesystem::current_path();
+    if (!filesystem::is_regular_file(path / "world_map.json")) path /= "cpp";
+    ifstream file(path / "world_map.json");
+    if (!file) throw runtime_error("Could not open world_map.json");
 
-    Robot robot(world);
+    json rows;
+    file >> rows;
+    if (!rows.is_array() || rows.empty())
+        throw runtime_error("world_map.json must contain a non-empty row array");
+
+    vector<vector<char>> world;
+    for (const auto& row : rows) {
+        const string cells = row.get<string>();
+        if (cells.empty() || (!world.empty() && cells.size() != world[0].size()) ||
+            cells.find_first_not_of(".#B") != string::npos)
+            throw runtime_error("Invalid row in world_map.json");
+        world.emplace_back(cells.begin(), cells.end());
+    }
+    return world;
+}
+
+int main(){
+    Robot robot(loadWorldMap());
 
     cout << "Live camera scan started. Stop with Ctrl+C." << endl;
     while (true) {

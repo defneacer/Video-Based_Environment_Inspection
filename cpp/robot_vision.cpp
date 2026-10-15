@@ -1,10 +1,13 @@
 #include <iostream>
 #include <string>
 #include <vector>
+#include <queue>
+#include <map>
 #include <fstream>
 #include <cstdlib>
 #include <cstdio>
 #include <chrono>
+#include <cstdint>
 #include <thread>
 #include <filesystem>
 #include <stdexcept>
@@ -28,9 +31,17 @@ private:
     int movesSinceBatteryDrain;
     int previousPersonX;
     bool personVisibleLastScan;
+    string lastFrameSession;
+    int64_t lastFrameId;
+    chrono::steady_clock::time_point lastDecisionTime;
     
     Direction direction;
     vector<vector<char>> map;
+    vector<vector<bool>> cleaned;
+    int totalCleanableCells;
+    int cleanedCellCount;
+    vector<json> objectSummary;
+    std::map<string, size_t> objectSummaryIndex;
 
     void drainBattery() {
         if (++movesSinceBatteryDrain == 10) {
@@ -46,9 +57,40 @@ private:
         return {};
     }
 
+    void markCurrentCellClean() {
+        if (!cleaned[y][x]) {
+            cleaned[y][x] = true;
+            ++cleanedCellCount;
+        }
+    }
+
+    void recordObservation(const string& type, const string& color,
+                          const string& position, const string& distance) {
+        const string key = type + "|" + color;
+        auto found = objectSummaryIndex.find(key);
+        if (found == objectSummaryIndex.end()) {
+            const size_t index = objectSummary.size();
+            objectSummaryIndex[key] = index;
+            objectSummary.push_back({
+                {"type", type}, {"color", color}, {"frames_observed", 0}
+            });
+            found = objectSummaryIndex.find(key);
+        }
+        json& summary = objectSummary[found->second];
+        summary["frames_observed"] = summary["frames_observed"].get<int>() + 1;
+        summary["last_position"] = position;
+        summary["last_distance"] = distance;
+    }
+
 public: // Constructor
     explicit Robot(vector<vector<char>> world){
         map = world;
+        cleaned.assign(map.size(), vector<bool>(map[0].size(), false));
+        totalCleanableCells = 0;
+        cleanedCellCount = 0;
+        for (const auto& row : map)
+            for (char cell : row)
+                if (cell != '#') ++totalCleanableCells;
 
         x = 2;
         y = 3;
@@ -58,9 +100,11 @@ public: // Constructor
 
         previousPersonX = -1;
         personVisibleLastScan = false;
+        lastFrameId = 0;
+        markCurrentCellClean();
     }
 
-    bool isValidPosition(int newX, int newY) {
+    bool isValidPosition(int newX, int newY) const {
 
         if (map.empty() || map[0].empty())
             return false;
@@ -72,6 +116,51 @@ public: // Constructor
             return false;
 
         return map[newY][newX] != '#';
+    }
+
+    bool isPathClearAfterTurn(bool left) const {
+        const Direction nextDirection = static_cast<Direction>(
+            (direction + (left ? 3 : 1)) % 4);
+        int nextX = x;
+        int nextY = y;
+        if (nextDirection == NORTH) --nextY;
+        else if (nextDirection == EAST) ++nextX;
+        else if (nextDirection == SOUTH) ++nextY;
+        else --nextX;
+        return isValidPosition(nextX, nextY);
+    }
+
+    bool findNextDirection(Direction& nextDirection) const {
+        const int dx[] = {0, 1, 0, -1};
+        const int dy[] = {-1, 0, 1, 0};
+        vector<vector<bool>> visited(map.size(), vector<bool>(map[0].size(), false));
+        vector<vector<int>> firstStep(map.size(), vector<int>(map[0].size(), -1));
+        queue<pair<int, int>> pending;
+        pending.push({x, y});
+        visited[y][x] = true;
+
+        while (!pending.empty()) {
+            const auto [currentX, currentY] = pending.front();
+            pending.pop();
+
+            if (!(currentX == x && currentY == y) && !cleaned[currentY][currentX]) {
+                nextDirection = static_cast<Direction>(firstStep[currentY][currentX]);
+                return true;
+            }
+
+            for (int step = 0; step < 4; ++step) {
+                const int nextX = currentX + dx[step];
+                const int nextY = currentY + dy[step];
+                if (!isValidPosition(nextX, nextY) || visited[nextY][nextX]) continue;
+
+                visited[nextY][nextX] = true;
+                firstStep[nextY][nextX] =
+                    currentX == x && currentY == y ? step : firstStep[currentY][currentX];
+
+                pending.push({nextX, nextY});
+            }
+        }
+        return false;
     }
 
     // Env control
@@ -118,8 +207,12 @@ public: // Constructor
 
         x = newX;
         y = newY;
+        const bool alreadyCleaned = cleaned[y][x];
+        markCurrentCellClean();
         drainBattery();
         cout << "Robot moved forward." << endl;
+        if (!alreadyCleaned)
+            cout << "Cleaned cell (" << x << ", " << y << ")." << endl;
     }
 
     // Move back
@@ -178,10 +271,16 @@ public: // Constructor
         cout << "Position: (" << x << "," << y << ")" << endl;
         cout << "Direction: " << getDirectionName() << endl;
         cout << "Battery: " << battery << "%" << endl;
+        cout << "Cleaning coverage: " << cleanedCellCount << "/"
+             << totalCleanableCells << " cells" << endl;
     }
 
     bool hasBattery() const {
         return battery > 0;
+    }
+
+    bool isCleaningComplete() const {
+        return cleanedCellCount == totalCleanableCells;
     }
 
 
@@ -225,23 +324,51 @@ void writeRobotState() const {
     }
 }
 
-
-    void followPerson(const string& position) {
-        if (position == "LEFT") {
-            cout << "Action: Turn left toward the person." << endl;
-            turnLeft();
-            moveForward();
-        }
-        else if (position == "RIGHT") {
-            cout << "Action: Turn right toward the person." << endl;
-            turnRight();
-            moveForward();
-        }
-        else {
-            cout << "Action: Move forward toward the person." << endl;
-            moveForward();
+void writeEnvironmentAnalysis() const {
+    json cleanedPositions = json::array();
+    for (int row = 0; row < static_cast<int>(cleaned.size()); ++row) {
+        for (int column = 0; column < static_cast<int>(cleaned[row].size()); ++column) {
+            if (cleaned[row][column])
+                cleanedPositions.push_back({{"x", column}, {"y", row}});
         }
     }
+
+    const bool complete = cleanedCellCount == totalCleanableCells;
+    json analysis = {
+        {"mission", "clean_and_analyze"},
+        {"status", complete ? "complete" : "in_progress"},
+        {"cleaned_cells", cleanedCellCount},
+        {"total_cleanable_cells", totalCleanableCells},
+        {"coverage_percent", totalCleanableCells == 0 ? 0 :
+            (100 * cleanedCellCount) / totalCleanableCells},
+        {"current_position", {{"x", x}, {"y", y}}},
+        {"cleaned_positions", cleanedPositions},
+        {"object_categories", objectSummary}
+    };
+
+    const filesystem::path detectionsPath = findDataFile("detections.json");
+    const filesystem::path directory = detectionsPath.empty()
+        ? filesystem::current_path() : detectionsPath.parent_path();
+    const filesystem::path outputPath = directory / "environment_analysis.json";
+    const filesystem::path tempPath = directory / "environment_analysis.tmp";
+
+    ofstream file(tempPath);
+    if (!file) {
+        cerr << "Could not write environment_analysis.json." << endl;
+        return;
+    }
+    file << analysis.dump(2);
+    file.close();
+    if (!file) {
+        cerr << "Failed to write environment analysis." << endl;
+        return;
+    }
+
+    std::remove(outputPath.string().c_str());
+    if (std::rename(tempPath.string().c_str(), outputPath.string().c_str()) != 0)
+        cerr << "Could not update environment_analysis.json." << endl;
+}
+
     void showMap(){
         cout << "\nMap" << endl;
         for (size_t row = 0; row < map.size(); row++){
@@ -255,7 +382,7 @@ void writeRobotState() const {
         }
     }
 void scanCameraData() {
-    json detections;
+    json frame;
     {
         ifstream file(findDataFile("detections.json"));
         if (!file) {
@@ -264,7 +391,7 @@ void scanCameraData() {
         }
 
         try {
-            detections = json::parse(file);
+            frame = json::parse(file);
         }
         catch (const exception& e) {
             cout << "JSON read error: " << e.what() << endl;
@@ -272,28 +399,52 @@ void scanCameraData() {
         }
     }
 
-    if (!detections.is_array() || detections.empty()) {
+    if (!frame.is_object() || !frame.contains("session_id") ||
+        !frame.contains("frame_id") || !frame.contains("captured_at_ms") ||
+        !frame.contains("detections") || !frame["detections"].is_array() ||
+        !frame["session_id"].is_string() ||
+        !frame["frame_id"].is_number_integer() ||
+        !frame["captured_at_ms"].is_number_integer()) {
+        cout << "Waiting for a valid camera frame." << endl;
+        return;
+    }
+
+    const string sessionId = frame["session_id"].get<string>();
+    const int64_t frameId = frame["frame_id"].get<int64_t>();
+    const int64_t capturedAtMs = frame["captured_at_ms"].get<int64_t>();
+    const int64_t nowMs = chrono::duration_cast<chrono::milliseconds>(
+        chrono::system_clock::now().time_since_epoch()).count();
+    const auto nowSteady = chrono::steady_clock::now();
+
+    if (sessionId == lastFrameSession && frameId <= lastFrameId)
+        return;
+    if ((lastDecisionTime.time_since_epoch().count() != 0 &&
+         nowSteady - lastDecisionTime < chrono::milliseconds(100)) ||
+        frameId < 1 || capturedAtMs > nowMs + 1000 || nowMs - capturedAtMs > 1000) {
+        return;
+    }
+
+    lastFrameSession = sessionId;
+    lastFrameId = frameId;
+    lastDecisionTime = nowSteady;
+    const json& detections = frame["detections"];
+
+    if (detections.empty()) {
         // A missing person breaks the tracking sequence; do not compare a
         // later detection with a stale camera position.
         previousPersonX = -1;
         personVisibleLastScan = false;
-        cout << "No objects detected. Robot is waiting." << endl;
-        return;
+        cout << "No objects detected in this fresh frame." << endl;
     }
 
     struct CameraState {
         bool nearLeft = false;
         bool nearCenter = false;
         bool nearRight = false;
-        bool targetLeft = false;
-        bool targetCenter = false;
-        bool targetRight = false;
         bool personDetected = false;
         bool personMovingLeft = false;
         bool personMovingRight = false;
         bool personStationary = false;
-        string personPosition;
-        string personDistance;
     } state;
 
     cout << "\nCAMERA ANALYSIS" << endl;
@@ -316,9 +467,7 @@ void scanCameraData() {
 
             if (type == "PERSON" && centerX >= 0) {
                 state.personDetected = true;
-                state.personPosition = position;
-                state.personDistance = distance;
-
+                recordObservation(type, color, position, distance);
                 if (personVisibleLastScan && previousPersonX >= 0) {
                     if (centerX > previousPersonX)
                         state.personMovingRight = true;
@@ -332,6 +481,8 @@ void scanCameraData() {
                 continue;
             }
 
+            recordObservation(type, color, position, distance);
+
             // Treat nearby objects as obstacles.
             if (distance == "NEAR") {
                 if (position == "LEFT")
@@ -341,15 +492,7 @@ void scanCameraData() {
                 else if (position == "RIGHT")
                     state.nearRight = true;
             }
-            else {
-                // Treat distant objects as target candidates.
-                if (position == "LEFT")
-                    state.targetLeft = true;
-                else if (position == "CENTER")
-                    state.targetCenter = true;
-                else if (position == "RIGHT")
-                    state.targetRight = true;
-            }
+            // Distant objects are reported but do not block the robot.
         }
         catch (const exception& e) {
             cout << "Invalid object data skipped." << endl;
@@ -377,68 +520,57 @@ void scanCameraData() {
 
     cout << "\nROBOT DECISION" << endl;
 
-    bool personActionTaken = false;
-
-    // Follow a visible person before handling unrelated objects.
-    if (state.personDetected &&
-        (state.personPosition != "CENTER" ||
-         state.personDistance != "NEAR")) {
-        string followPosition = state.personPosition;
-
-        // Camera motion describes where the person is moving, not where
-        // they appear now. Turn toward their current image position.
-        followPerson(followPosition);
-        personActionTaken = true;
+    // A person always has priority: stop moving and wait until the next scan.
+    // Normal obstacle avoidance resumes automatically after the person leaves.
+    if (state.personDetected) {
+        cout << "Decision: Person detected. Robot stopped for analysis; "
+                "waiting until the person leaves view." << endl;
     }
-
-    // Avoid nearby objects when no person-following action was taken.
-    if (!personActionTaken && state.nearCenter) {
+    else if (state.nearCenter) {
         cout << "Decision: Center path is blocked." << endl;
 
-        if (!state.nearLeft) {
-            cout << "Action: Turn left to avoid obstacle." << endl;
+        if (!state.nearLeft && isPathClearAfterTurn(true)) {
+            cout << "Action: Turn left and move through the clear route." << endl;
             turnLeft();
+            moveForward();
         }
-        else if (!state.nearRight) {
-            cout << "Action: Turn right to avoid obstacle." << endl;
+        else if (!state.nearRight && isPathClearAfterTurn(false)) {
+            cout << "Action: Turn right and move through the clear route." << endl;
             turnRight();
+            moveForward();
         }
         else {
             cout << "Action: Stop. Path is blocked." << endl;
         }
     }
-    // Priority 2: Avoid obstacles on either side.
-    else if (!personActionTaken && state.nearLeft && state.nearRight) {
-        cout << "Action: Stop. Both sides have nearby obstacles." << endl;
-    }
-    else if (!personActionTaken && state.nearLeft) {
-        cout << "Action: Turn right to avoid left obstacle." << endl;
-        turnRight();
-    }
-    else if (!personActionTaken && state.nearRight) {
-        cout << "Action: Turn left to avoid right obstacle." << endl;
-        turnLeft();
-    }
-
-    // Move toward a distant target when no person or nearby object requires action.
-    else if (!personActionTaken && state.targetCenter) {
-        cout << "Action: Move forward toward center target." << endl;
-        moveForward();
-    }
-    else if (!personActionTaken && state.targetLeft) {
-        cout << "Action: Turn left toward target." << endl;
-        turnLeft();
-    }
-    else if (!personActionTaken && state.targetRight) {
-        cout << "Action: Turn right toward target." << endl;
-        turnRight();
-    }
-    else if (!personActionTaken) {
-        cout << "Action: No suitable target. Waiting." << endl;
+    else {
+        Direction nextDirection;
+        if (!findNextDirection(nextDirection)) {
+            cout << "Decision: All reachable cells are clean. Cleaning is complete." << endl;
+        }
+        else {
+            cout << "Planned next direction: "
+                 << (nextDirection == NORTH ? "NORTH" : nextDirection == EAST ? "EAST" :
+                     nextDirection == SOUTH ? "SOUTH" : "WEST") << endl;
+            const int turn = (nextDirection - direction + 4) % 4;
+            if (turn == 0) {
+                cout << "Action: Follow the planned route forward." << endl;
+                moveForward();
+            }
+            else if (turn == 1 || turn == 2) {
+                cout << "Action: Turn right to align with the planned route." << endl;
+                turnRight();
+            }
+            else {
+                cout << "Action: Turn left to align with the planned route." << endl;
+                turnLeft();
+            }
+        }
     }
 
     showStatus();
     writeRobotState();
+    writeEnvironmentAnalysis();
 }
 };
 
@@ -476,12 +608,17 @@ int main(){
 
         robot.scanCameraData();
 
+        if (robot.isCleaningComplete()) {
+            cout << "Cleaning and environment analysis are complete." << endl;
+            break;
+        }
+
         if (!robot.hasBattery()) {
             cout << "Battery is empty. Robot stopped." << endl;
             break;
         }
 
-        this_thread::sleep_for(chrono::milliseconds(200));
+        this_thread::sleep_for(chrono::milliseconds(25));
     }
 
     return 0;

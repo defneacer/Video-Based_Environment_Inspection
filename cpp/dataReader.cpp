@@ -19,6 +19,14 @@ int main() {
 
     file.close();
 
+    if (detections.is_object() && detections.contains("detections"))
+        detections = detections["detections"];
+
+    if (!detections.is_array()) {
+        cerr << "Invalid detections.json format." << endl;
+        return 1;
+    }
+
     cout << "Detected Objects" << endl;
 
     for (const auto& object : detections) {

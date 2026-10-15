@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 
 HORIZONTAL_RANGE = 700
-FRAME_DELAY_SECONDS = 0.1
+FRAME_DELAY_SECONDS = 0.05
 OUTPUT_PATH = Path(__file__).resolve().parents[1] / "cpp" / "detections.json"
 ROBOT_STATE_PATH = OUTPUT_PATH.with_name("robot_state.json")
 MAP_CELL_SIZE = 68
@@ -46,7 +46,7 @@ MAP = load_world_map()
 def write_detections(detections):
     temporary_path = OUTPUT_PATH.with_suffix(".tmp")
     with temporary_path.open("w", encoding="utf-8") as file:
-        json.dump(detections, file, indent=4)
+        json.dump(detections, file, separators=(",", ":"))
 
     last_error = None
     for _ in range(10):
@@ -154,27 +154,44 @@ def main():
     OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     person_x = PERSON_MIN_X
     direction = 1
+    simulation_started_at = time.monotonic()
+    session_id = str(time.time_ns())
+    frame_id = 0
 
     print(f"Writing simulated detections to {OUTPUT_PATH}")
     print("Press Ctrl+C to stop.")
 
     try:
         while True:
+            phase_seconds = (time.monotonic() - simulation_started_at) % 12 
+            person_visible = 5 <= phase_seconds < 8
+            # Person is visible between 5 and 8 seconds of the cycle
+
             detections = [
-                make_detection("PERSON", "ORANGE", person_x, "NEAR"),
                 make_detection("BOX", "RED", 150, "NEAR"),
                 make_detection("BOTTLE", "BLUE", 300, "FAR"),
                 make_detection("CHAIR", "GREEN", 550, "NEAR"),
             ]
-            write_detections(detections)
+            if person_visible:
+                detections.insert(
+                    0, make_detection("PERSON", "ORANGE", person_x, "NEAR")
+                )
+            frame_id += 1
+            write_detections({
+                "session_id": session_id,
+                "frame_id": frame_id,
+                "captured_at_ms": time.time_ns() // 1_000_000,
+                "detections": detections,
+            })
 
-            person_x += direction * 8
-            if person_x >= PERSON_MAX_X:
-                person_x = PERSON_MAX_X
-                direction = -1
-            elif person_x <= PERSON_MIN_X:
-                person_x = PERSON_MIN_X
-                direction = 1
+            if person_visible:
+                person_x += direction * 8
+                if person_x >= PERSON_MAX_X:
+                    person_x = PERSON_MAX_X
+                    direction = -1
+                elif person_x <= PERSON_MIN_X:
+                    person_x = PERSON_MIN_X
+                    direction = 1
 
             cv2.imshow("Robot Movement", draw_robot_map(read_robot_state()))
             if cv2.waitKey(1) & 0xFF == ord("q"):

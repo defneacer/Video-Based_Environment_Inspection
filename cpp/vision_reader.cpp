@@ -17,7 +17,10 @@ int main() {
     file >> detections;
     file.close();
 
-    if (detections.empty()) {
+    if (detections.is_object() && detections.contains("detections"))
+        detections = detections["detections"];
+
+    if (!detections.is_array() || detections.empty()) {
         cout << "There are no objects visible to the robot." << endl;
         return 0;
     }

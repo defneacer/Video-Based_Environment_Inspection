@@ -1,3 +1,17 @@
 *.exe
+*.pt
 .venv/
 __pycache__/
+# Local media and analysis outputs
+data/images/*
+!data/images/.gitkeep
+data/results/*
+!data/results/.gitkeep
+data/videos/*
+!data/videos/.gitkeep
+data/labels/*
+!data/labels/README.md
+!data/labels/template.csv
+!data/labels/.gitkeep
+# This preview was generated from a local input photo.
+docs/assets/example-detection.jpg

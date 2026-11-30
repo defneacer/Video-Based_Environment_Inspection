@@ -23,47 +23,104 @@ The goal is to minimize the effect of AI detection errors through an additional 
 |:---:|:---:|
 | ![Single Object Detection](docs/assets/detection-single-object.jpg) | ![Multiple Object Detection](docs/assets/detection-multiple-objects.jpg) |
 
-## Getting Started
+## Setup
 
-Requires Python 3.10+, a C++17 compiler, and MSYS2 on Windows.
+### 1. Prerequisites
 
-Install the C++ dependencies using the MSYS2 UCRT64 terminal:
+- Windows 10 / 11
+- Python 3.10+
+- Git
+- MSYS2 with UCRT64 environment
+- GCC compiler with C++17 support
+
+### 2. Clone the Repository
+
+```powershell
+git clone https://github.com/defneacer/Video-Based_Environment_Inspection.git
+cd Video-Based_Environment_Inspection
+```
+
+### 3. Set Up the C++ Environment
+
+Install [MSYS2](https://www.msys2.org/), open the **UCRT64 terminal**, and install the required packages:
 
 ```bash
+pacman -Syu
 pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-nlohmann-json
 ```
 
-Set up the Python environment:
+The project expects GCC at:
+
+```text
+C:\msys64\ucrt64\bin\g++.exe
+```
+
+### 4. Set Up Python
+
+Create a virtual environment and install dependencies:
 
 ```powershell
 py -3.10 -m venv .venv
+
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-Add your images to `data/images/` or videos to `data/videos/`.
+### 5. Prepare Input Files
 
-**Analyze a video**
+Place your images and videos in the corresponding directories:
 
-```powershell
-.\.venv\Scripts\python.exe run_analysis.py --video data\videos\your_video.mp4
+```text
+data/
+├── images/
+└── videos/
 ```
 
-**Analyze an image**
+Supported image formats: `.jpg`, `.jpeg`, `.png`.
+
+The YOLO11n model weights are downloaded automatically on the first run.
+
+### 6. Run the Project
+
+**Image Inspection**
 
 ```powershell
 .\.venv\Scripts\python.exe run_analysis.py --image data\images\your_photo.jpg
 ```
 
-**Use a live camera**
+**Video Inspection**
+
+```powershell
+.\.venv\Scripts\python.exe run_analysis.py --video data\videos\your_video.mp4
+```
+
+**Live Camera Inspection**
 
 ```powershell
 .\.venv\Scripts\python.exe run_analysis.py --camera 0
 ```
 
-Results are saved in `data/results/`:
+Press `q` to stop the camera inspection.
 
-- `*_annotated.mp4` — Annotated video with detection results.
-- `*_decisions.jsonl` — Frame-level decisions from C++.
-- `*_events.json` — Alert events and timestamps.
+You can also adjust the detection confidence threshold:
 
-The current implementation focuses on visual perception and decision-making. Robot movement, motor control, and reliable distance estimation are outside its current scope.
+```powershell
+.\.venv\Scripts\python.exe run_analysis.py --video data\videos\your_video.mp4 --confidence 0.50
+```
+
+### 7. View the Results
+
+All results are saved in `data/results/`.
+
+| Output | Description |
+|---|---|
+| `*_detections.jpg` | Annotated image |
+| `*_detections.json` | Object detection data |
+| `*_decision.json` | C++ decision output |
+| `*_annotated.mp4` | Annotated video |
+| `*_decisions.jsonl` | Frame-by-frame decisions |
+| `*_events.json` | Detected alert events |
+
+Camera analysis also generates a frame-by-frame decision log.
+
+**Note:** The project currently focuses on visual perception and decision-making. Robot movement and physical distance measurement are not implemented.
